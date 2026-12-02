@@ -6,26 +6,52 @@ import Testing
 // `AntigravityFixtures`), or with the failures the real CLI was seen to give, and the snapshot or error it makes is
 // checked as the app would show it.
 @Suite struct AntigravityUsageReading {
-    @Test func everyBucketBecomesAWindowTheFiveHourOneFirstInEachGroup() async throws {
+    @Test func unusedGroupsAreHiddenWhenAnotherGroupIsInUse() async throws {
         let snapshot = try await provider().fetchUsage()
 
         #expect(snapshot.provider == ProviderID("antigravity"))
-        #expect(snapshot.windows.map(\.id) == ["gemini-5h", "gemini-weekly", "3p-5h", "3p-weekly"])
-        #expect(snapshot.windows.map(\.kind) == [.fiveHour, .weekly, .fiveHour, .weekly])
-        #expect(snapshot.windows.map(\.title)
-                == ["Gemini · 5-hour", "Gemini · Weekly", "Claude & GPT · 5-hour", "Claude & GPT · Weekly"])
+        #expect(snapshot.windows.map(\.id) == ["gemini-5h", "gemini-weekly"])
+        #expect(snapshot.windows.map(\.kind) == [.fiveHour, .weekly])
+        #expect(snapshot.windows.map(\.title) == ["Gemini · 5-hour", "Gemini · Weekly"])
         #expect(snapshot.primaryWindow?.id == "gemini-5h")
     }
 
-    // 0.7709… left of the 5-hour limit is 22.9…% used; an untouched bucket (1 left) is 0%.
+    @Test func everyActiveGroupBecomesWindowsTheFiveHourOneFirstInEachGroup() throws {
+        let windows = try report(groups: """
+            [{"name":"Gemini Models","buckets":[
+               \(bucket(id: "gemini-weekly", window: "weekly", name: "Weekly Limit Remaining", remaining: 0.9)),
+               \(bucket(id: "gemini-5h", window: "5h", name: "Five Hour Limit Remaining", remaining: 0.8))]},
+             {"name":"Claude and GPT models","buckets":[
+               \(bucket(id: "3p-weekly", window: "weekly", name: "Weekly Limit Remaining", remaining: 0.95)),
+               \(bucket(id: "3p-5h", window: "5h", name: "Five Hour Limit Remaining", remaining: 0.7))]}]
+            """).windows()
+
+        #expect(windows.map(\.id) == ["gemini-5h", "gemini-weekly", "3p-5h", "3p-weekly"])
+        #expect(windows.map(\.kind) == [.fiveHour, .weekly, .fiveHour, .weekly])
+        #expect(windows.map(\.title)
+                == ["Gemini · 5-hour", "Gemini · Weekly", "Claude & GPT · 5-hour", "Claude & GPT · Weekly"])
+    }
+
+    @Test func onlyTheActiveGroupIsShownEvenWhenItIsNotFirst() throws {
+        let windows = try report(groups: """
+            [{"name":"Gemini Models","buckets":[
+               \(bucket(id: "gemini-5h", window: "5h", remaining: 1, reset: "1970-01-01T00:00:00Z"))]},
+             {"name":"Claude and GPT models","buckets":[
+               \(bucket(id: "3p-weekly", window: "weekly", remaining: 0.9)),
+               \(bucket(id: "3p-5h", window: "5h", remaining: 1, reset: "1970-01-01T00:00:00Z"))]}]
+            """).windows()
+
+        #expect(windows.map(\.id) == ["3p-5h", "3p-weekly"])
+        #expect(windows.map(\.title) == ["Claude & GPT · 5-hour", "Claude & GPT · Weekly"])
+    }
+
+    // 0.7709… left of the 5-hour limit is 22.9…% used.
     @Test func theShareRemainingBecomesThePercentUsed() async throws {
         let windows = try await provider().fetchUsage().windows
 
         let used = Dictionary(uniqueKeysWithValues: windows.map { ($0.id, $0.percentUsed) })
         #expect(abs(try #require(used["gemini-5h"]) - 22.90674448013306) < 1e-9)
         #expect(abs(try #require(used["gemini-weekly"]) - 6.18985295295715) < 1e-9)
-        #expect(used["3p-5h"] == 0)
-        #expect(used["3p-weekly"] == 0)
     }
 
     @Test func aBucketOverItsLimitIsNotBelowZero() throws {
@@ -44,16 +70,24 @@ import Testing
 
     // Antigravity dates an unopened window at the epoch. Taken at its word that would be a reset 56 years ago:
     // "resets now", a time cursor pinned at the end of the bar, and no forecast ever. As no reset it reads as what
-    // it is, a window nothing has been used in.
-    @Test func anUnopenedWindowHasNoResetTime() async throws {
-        let unopened = try await provider().fetchUsage().windows[2]
+    // it is, a window nothing has been used in. When no group has been used yet, the first group stays visible.
+    @Test func anUnopenedWindowHasNoResetTime() throws {
+        let windows = try report(groups: """
+            [{"name":"Gemini Models","buckets":[
+               \(bucket(id: "gemini-5h", window: "5h", remaining: 1, reset: "1970-01-01T00:00:00Z"))]},
+             {"name":"Claude and GPT models","buckets":[
+               \(bucket(id: "3p-5h", window: "5h", remaining: 1, reset: "1970-01-01T00:00:00Z"))]}]
+            """).windows()
+        let unopened = try #require(windows.first)
         let now = Date()
 
+        #expect(windows.map(\.id) == ["gemini-5h"])
+        #expect(unopened.percentUsed == 0)
         #expect(unopened.resetsAt == nil)
         #expect(!unopened.isPastReset(now: now))
         #expect(UsageText.resetsIn(unopened.resetsAt, now: now) == "—")
         #expect(UsageText.tooltip(providerName: "Antigravity", window: unopened, forecast: nil, errorDescription: nil,
-                                  now: now) == "Antigravity Claude & GPT · 5-hour: 0%")
+                                  now: now) == "Antigravity Gemini · 5-hour: 0%")
         #expect(UsageBar(window: unopened, forecast: nil, now: now).elapsedFraction == nil)
         let forecast = DrainEstimator(windowLength: RollingWindow.fiveHours)
             .forecast(for: unopened, samples: [UsageSample(at: now, percentUsed: 0)], now: now)
@@ -265,9 +299,9 @@ private func report(groups: String) throws -> AntigravityUsageReport {
     try AntigravityUsageReport(json: Data(#"{"status":"SUCCESS","command":{"data":{"groups":\#(groups)}}}"#.utf8))
 }
 
-private func bucket(window: String = "5h", name: String = "Five Hour Limit Remaining", remaining: Double = 0.5,
-                    reset: String = "2026-12-02T14:56:19Z") -> String {
-    #"{"id":"b","name":"\#(name)","window":"\#(window)","remaining_fraction":\#(remaining),"reset_time":"\#(reset)"}"#
+private func bucket(id: String = "b", window: String = "5h", name: String = "Five Hour Limit Remaining",
+                    remaining: Double = 0.5, reset: String = "2026-12-02T14:56:19Z") -> String {
+    #"{"id":"\#(id)","name":"\#(name)","window":"\#(window)","remaining_fraction":\#(remaining),"reset_time":"\#(reset)"}"#
 }
 
 private extension ChildProcess.Output {

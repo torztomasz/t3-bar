@@ -62,13 +62,18 @@ struct AntigravityUsageReport: Decodable {
         self = try JSONDecoder.t3Code.decode(Self.self, from: json)
     }
 
-    /// Every bucket of every group, the groups in Antigravity's order and within each the 5-hour bucket first, so
-    /// the first group's 5-hour limit becomes the badge's window.
+    /// Every bucket of every group in use, the groups in Antigravity's order and within each the 5-hour bucket first,
+    /// so the first group's 5-hour limit becomes the badge's window. Groups that have not been used at all (every
+    /// bucket at 0% with no reset time) are left out while another group is active; when nothing has been used yet,
+    /// the first group stays so the provider still shows 0% instead of failing.
     func windows() throws -> [UsageWindow] {
         guard status == nil || status == Self.success else {
             throw AntigravityUsageError.cliFailed(error?.text ?? "it answered with status \(status ?? "").")
         }
-        let windows = (command?.data?.groups ?? []).flatMap { group in
+        let groups = (command?.data?.groups ?? []).filter { !$0.buckets.isEmpty }
+        let active = groups.filter(\.isInUse)
+        let shown = active.isEmpty ? Array(groups.prefix(1)) : active
+        let windows = shown.flatMap { group in
             group.bucketsByLength.map { $0.window(in: group) }
         }
         guard !windows.isEmpty else { throw AntigravityUsageError.noLimits }
@@ -87,6 +92,11 @@ extension AntigravityUsageReport.Group {
             name = String(name.dropLast(" models".count))
         }
         return name.replacingOccurrences(of: " and ", with: " & ")
+    }
+
+    /// True once any bucket in the group has recorded usage or opened a rolling window.
+    var isInUse: Bool {
+        buckets.contains(where: \.isInUse)
     }
 
     /// Stable, so buckets of the same length keep Antigravity's order.
@@ -110,6 +120,11 @@ extension AntigravityUsageReport.Bucket {
         case "weekly": .weekly
         default: .other
         }
+    }
+
+    /// True once the bucket has recorded usage or opened a rolling window.
+    var isInUse: Bool {
+        remainingFraction < 1 || resetsAt != nil
     }
 
     /// Antigravity dates a window that has not opened yet, because nothing was used in it, at the Unix epoch. Read
