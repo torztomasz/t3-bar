@@ -57,7 +57,7 @@ app's user defaults (`defaults read com.torz.t3bar`).
 
 T3 Code keeps a status file per provider instance in `~/.t3/caches/<instance>.json` (or under `T3CODE_HOME`),
 with the rate-limit windows it last saw. It fills them from its own probes, every 5 minutes while it runs, and
-from its sessions. T3 Bar only reads those files: it holds no tokens and calls no provider. A provider appears as
+from its sessions. T3 Bar only reads those files: it holds no tokens and calls no provider's API. A provider appears as
 soon as T3 Code reports usage for it, and each reading is dated by when T3 Code took it, so when T3 Code is closed
 the popover's "Updated … ago" shows how old the numbers are. The files are T3 Code's internal cache, not a
 published API, so a file T3 Bar cannot read counts as no reading.
@@ -71,6 +71,14 @@ orchestration:read --ttl 1d --label "T3 Bar"`), keeps it in memory only, and min
 it; the session shows as "T3 Bar" in `t3 auth session list`. Hub accounts update as soon as T3 Code reports them,
 and keep their last readings while T3 Code is closed. The stream is T3 Code's internal RPC, not a published API,
 so a T3 Code update can change it; T3 Bar then shows no hub accounts and keeps trying.
+
+Antigravity's usage comes from T3 Code when T3 Code reports it. Otherwise, when Antigravity's CLI `agy` is installed
+(found through `AGY_PATH`, `PATH`, `~/.local/bin`, `/opt/homebrew/bin` or `/usr/local/bin`), T3 Bar runs
+`agy usage --json` and shows the 5-hour and weekly limit of each model group it reports. Antigravity's terms allow its
+usage to be read only through that official CLI, so T3 Bar runs it as installed and never touches its sign-in. Each run
+asks Google's servers and takes a few seconds, so it happens on the refresh schedule, on wake and on Refresh, not on
+every change T3 Code reports, and a run that takes over 15 seconds is stopped. When `agy` is signed out, the popover
+says to run `agy` in Terminal to sign in.
 
 ## Requirements
 

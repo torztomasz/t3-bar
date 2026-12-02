@@ -9,8 +9,9 @@ import os
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let settingsStore = SettingsStore(defaults: .standard)
     private let hubs = T3CodeHubs()
-    private lazy var usage = UsageController(discoverProviders: { [hubs] in UsageProviders.all(hubs: hubs) },
-                                             settingsStore: settingsStore)
+    private lazy var usage = UsageController(
+        discoverProviders: { [hubs] in UsageProviders.all(antigravity: AntigravityCLI.installed(), hubs: hubs) },
+        settingsStore: settingsStore)
     private lazy var hotKey = PopoverHotKey(settingsStore: settingsStore)
     private lazy var settingsWindow = SettingsWindowController(
         content: SettingsView(settingsStore: settingsStore, usage: usage, hotKey: hotKey))
@@ -41,7 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         usage.start()
         // Hub readings arrive as T3 Code takes them, so they are shown then rather than at the next poll.
         hubs.start { [weak usage] in
-            Task { @MainActor in await usage?.refresh() }
+            Task { @MainActor in await usage?.refresh(afterT3CodeChange: true) }
         }
     }
 

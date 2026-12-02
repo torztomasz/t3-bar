@@ -70,10 +70,14 @@ final class UsageController: ObservableObject {
 
     /// Fetches every provider concurrently. A provider still busy with an earlier refresh is skipped rather than
     /// asked twice. A failed fetch keeps the previous snapshot, so the badge shows the last known reading.
-    func refresh() async {
-        Log.app.notice("refreshing usage")
+    ///
+    /// `afterT3CodeChange` skips the providers that do not refresh on T3 Code's changes, such as one that starts a
+    /// CLI, because T3 Code reports hub changes often and they do not concern those providers.
+    func refresh(afterT3CodeChange: Bool = false) async {
+        Log.app.notice("refreshing usage\(afterT3CodeChange ? " after a change in T3 Code" : "", privacy: .public)")
         rediscoverProviders()
-        let due = Set(states.filter { !$0.isRefreshing }.map(\.id))
+        let asked = Set(providers.filter { !afterT3CodeChange || $0.refreshesOnT3CodeChanges }.map(\.id))
+        let due = Set(states.filter { !$0.isRefreshing && asked.contains($0.id) }.map(\.id))
         // Marked on a copy so observers redraw once, not once per provider.
         var marked = states
         for index in marked.indices where due.contains(marked[index].id) {
