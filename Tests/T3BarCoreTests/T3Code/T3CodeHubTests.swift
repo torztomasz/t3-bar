@@ -84,7 +84,7 @@ import Testing
         let hubs = T3CodeHubs()
         _ = hubs.update(try #require(T3CodeServerMessage(.string(chunk(hubEvent))).hubs))
 
-        let providers = UsageProviders.all(t3Code: cache, hubs: hubs)
+        let providers = UsageProviders.all(t3Code: cache, antigravity: nil, hubs: hubs)
 
         #expect(providers.map(\.id.rawValue) == ["claudeAgent", "cliproxy:home:claude-a.json"])
         #expect(providers.last?.displayName == "Claude (a@example.com)")
@@ -97,7 +97,7 @@ import Testing
     @Test func anAccountReadsItsLatestUsage() async throws {
         let hubs = T3CodeHubs()
         _ = hubs.update(try #require(T3CodeServerMessage(.string(chunk(hubEvent))).hubs))
-        let provider = try #require(UsageProviders.all(t3Code: emptyCache, hubs: hubs).first)
+        let provider = try #require(UsageProviders.all(t3Code: emptyCache, antigravity: nil, hubs: hubs).first)
 
         let snapshot = try await provider.fetchUsage()
 
@@ -108,7 +108,7 @@ import Testing
     @Test func anAccountGoneFromItsHubSaysSo() async throws {
         let hubs = T3CodeHubs()
         _ = hubs.update(try #require(T3CodeServerMessage(.string(chunk(hubEvent))).hubs))
-        let provider = try #require(UsageProviders.all(t3Code: emptyCache, hubs: hubs).first)
+        let provider = try #require(UsageProviders.all(t3Code: emptyCache, antigravity: nil, hubs: hubs).first)
         _ = hubs.update([])
 
         await #expect(throws: T3CodeUsageError.self) { try await provider.fetchUsage() }
@@ -130,7 +130,7 @@ import Testing
              "label":"Codex (pool)","checkedAt":"2026-10-29T12:15:49.140Z","accounts":[],
              "error":"The hub answered with HTTP 401."}]}}
             """#))).hubs))
-        let provider = try #require(UsageProviders.all(t3Code: emptyCache, hubs: hubs).first)
+        let provider = try #require(UsageProviders.all(t3Code: emptyCache, antigravity: nil, hubs: hubs).first)
 
         #expect(provider.displayName == "Codex (pool)")
         #expect(provider.defaultPlacement == .popoverOnly)
